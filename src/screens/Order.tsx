@@ -41,8 +41,10 @@ export function Order({ orderId, report }: Props) {
   if (orderId === null) {
     return <p>Aucune commande sélectionnée. Choisissez une table sur le plan de salle.</p>
   }
-  if (error !== null) return <LoadError message={error} onRetry={reload} />
-  if (menuError !== null) return <LoadError message={menuError} onRetry={reloadMenu} />
+  // « Réessayer » recharge tout : sinon une erreur passée sur les tickets bloquerait les annulations après une panne.
+  const reloadAll = () => void Promise.all([reload(), reloadMenu(), reloadTickets()])
+  if (error !== null) return <LoadError message={error} onRetry={reloadAll} />
+  if (menuError !== null) return <LoadError message={menuError} onRetry={reloadAll} />
   if (command === null || menu === null) return null
 
   async function act(method: Method, path: string, body?: unknown): Promise<boolean> {
