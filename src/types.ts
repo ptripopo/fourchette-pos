@@ -26,6 +26,12 @@ export type Order = {
 
 export type Dispatch = { number: number; table: number; orderId: number; lines: number }
 
+// Ce que la caisse lit de GET /api/kitchen/tickets (contrat de l'API, contract/ticket.ts) : de quoi savoir
+// où en est la cuisine pour chaque ligne envoyée.
+export type TicketStatus = 'todo' | 'in-progress' | 'ready' | 'served'
+
+export type KitchenTicket = { id: number; status: TicketStatus; lines: { id: number }[] }
+
 export type BillLine = { label: string; quantity: number; amount: number }
 
 export type Bill = { lines: BillLine[]; total: number }
