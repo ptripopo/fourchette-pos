@@ -8,11 +8,12 @@ import { cn } from '@/lib/utils'
 import { LoadError } from '../components/LoadError.tsx'
 import { call, sentence } from '../lib/api.ts'
 import type { Method } from '../lib/api.ts'
+import { cancelState } from '../lib/cancel.ts'
 import { euros, quantity } from '../lib/format.ts'
 import { CATEGORIES, lineLabel } from '../lib/labels.ts'
 import { useData } from '../lib/useData.ts'
 import { useLock } from '../lib/useLock.ts'
-import type { Dish, Order as OrderData } from '../types.ts'
+import type { Dish, KitchenTicket, Order as OrderData } from '../types.ts'
 
 type Props = {
   orderId: number | null
@@ -23,6 +24,9 @@ export function Order({ orderId, report }: Props) {
   const url = orderId === null ? null : `/api/orders/${orderId}`
   const { data: command, error, reload } = useData<OrderData>(url)
   const { data: menu, error: menuError, reload: reloadMenu } = useData<Dish[]>('/api/menu')
+  // Où en est la cuisine : décide si une ligne envoyée peut encore être annulée. Une erreur ici ne bloque pas
+  // l'écran, elle retire seulement les boutons d'annulation des plats cuisine.
+  const { data: tickets, error: ticketsError, reload: reloadTickets } = useData<KitchenTicket[]>('/api/kitchen/tickets')
   const { busy, guard } = useLock()
   const [dishId, setDishId] = useState<number | null>(null)
   const [count, setCount] = useState('1')
@@ -51,7 +55,7 @@ export function Order({ orderId, report }: Props) {
       } catch (e) {
         report(sentence(e))
       }
-      await reload()
+      await Promise.all([reload(), reloadTickets()])
     })
     return succeeded
   }
@@ -175,7 +179,9 @@ export function Order({ orderId, report }: Props) {
           <CardContent className="flex flex-col gap-3">
             {command.lines.length === 0 && <p>Aucune ligne. La carte n'attend que vous.</p>}
             <ul className="flex flex-col gap-2">
-              {command.lines.map((line) => (
+              {command.lines.map((line) => {
+                const cancel = cancelState(line, menu, { tickets, error: ticketsError })
+                return (
                 <li
                   key={line.id}
                   className={cn(
@@ -191,6 +197,9 @@ export function Order({ orderId, report }: Props) {
                     <Badge variant={line.status === 'draft' ? 'dashed' : 'default'}>{lineLabel(line)}</Badge>
                   </div>
                   {line.note !== null && <p className="bg-accent px-2 py-px font-bold">{line.note}</p>}
+                  {!cancel.cancellable && cancel.reason !== null && (
+                    <p className="text-muted-foreground text-sm font-semibold">{cancel.reason}</p>
+                  )}
                   {line.status !== 'cancelled' && editingLine !== line.id && (
                     <div className="flex gap-2">
                       <Button
@@ -203,14 +212,16 @@ export function Order({ orderId, report }: Props) {
                       >
                         Modifier la note
                       </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => act('DELETE', `/lines/${line.id}`)}
-                      >
-                        Annuler la ligne
-                      </Button>
+                      {cancel.cancellable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => act('DELETE', `/lines/${line.id}`)}
+                        >
+                          Annuler la ligne
+                        </Button>
+                      )}
                     </div>
                   )}
                   {editingLine === line.id && (
@@ -229,7 +240,8 @@ export function Order({ orderId, report }: Props) {
                     </div>
                   )}
                 </li>
-              ))}
+                )
+              })}
             </ul>
             <Button size="lg" disabled={!hasDrafts || busy} onClick={() => act('POST', '/send')}>
               Envoyer en cuisine
